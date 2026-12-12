@@ -25,3 +25,6 @@ Decision type values:
 - `direct`
 - `adapted`
 - `inferred`
+
+
+Diagnostic profiles use four trials (one practice and one test per tempo), four sync beats and six silent beats. QA scales deadlines once by 0.7. Formal settings retain the seven-trial protocol.

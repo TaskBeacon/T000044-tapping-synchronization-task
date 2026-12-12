@@ -33,21 +33,21 @@
   - test trials are balanced across the three tempi, with two repetitions per tempo
   - the order of the six test trials is deterministically shuffled from the block seed
 - Condition generation method:
-  - custom generator
+  - built-in BlockUnit generation with a separate label pool per block
   - a single flat weighted condition list cannot preserve both the fixed practice trial and the balanced tempo repetitions in the test block while keeping the practice-first schedule auditable
   - generated condition data shape passed into `run_trial.py`: one per-trial condition token per block, e.g. `practice_600`, `tempo_450`, `tempo_600`, `tempo_750`
 - Runtime-generated trial values (if any):
   - beat onset times for each tempo
   - tap timestamps and phase-relative offsets
   - sync-phase metrics and continuation-phase metrics
-  - all timing is deterministic from block seed, trial index, and the selected tempo
+  - beat intervals follow the selected tempo. Actual software timestamps are logged for timing audits
 
 ### Trial State Machine
 
 List each state in order with entry/exit conditions:
 
 1. State name: `instruction`
-   - Onset trigger: `instruction_onset`
+   - Onset trigger: none (untimed navigation)
    - Stimuli shown: Chinese instructions describing the tapping rule, practice trial, and the space key
    - Valid keys: `space`
    - Timeout behavior: waits until space is pressed
@@ -110,7 +110,7 @@ List each state in order with entry/exit conditions:
    - Next state: next test trial or goodbye
 
 10. State name: `good_bye`
-    - Onset trigger: `good_bye_onset`
+    - Onset trigger: none (untimed navigation)
     - Stimuli shown: end-of-task summary screen
     - Valid keys: `space`
     - Timeout behavior: waits until space is pressed
@@ -231,8 +231,6 @@ Map each phase/state to trigger code and semantics.
 - `exp_end`: experiment end
 - `block_onset`: block start
 - `block_end`: block end
-- `trial_onset`: trial start
-- `instruction_onset`: instruction screen onset
 - `practice_ready_onset`: practice ready screen onset
 - `practice_sync_tapping_onset`: practice sync-tapping onset
 - `practice_continuation_tapping_onset`: practice continuation onset
@@ -241,24 +239,23 @@ Map each phase/state to trigger code and semantics.
 - `sync_tapping_onset`: scored synchronization phase onset
 - `continuation_tapping_onset`: scored continuation phase onset
 - `test_iti_onset`: inter-trial interval onset
-- `good_bye_onset`: goodbye screen onset
 - `tap_press`: each registered tap during the synchronization or continuation windows
 
 ## 7. Architecture Decisions (Auditability)
 
 - `main.py` runtime flow style (simple single flow / helper-heavy / why):
   - simple single flow with a small number of helper functions
-  - a custom per-frame loop is needed only for the continuous tap recording window
+  - each beat uses StimUnit.capture_response with count_responses enabled
 - `utils.py` used? (yes/no)
   - yes
 - If yes, exact purpose (adaptive controller / sequence generation / asset pool / other):
-  - deterministic tempo schedule generation
+  - condition parsing after built-in block scheduling
   - tap-timing metric computation
   - summary aggregation for the goodbye screen
 - Custom controller used? (yes/no)
   - no adaptive controller
 - If yes, why PsyFlow-native path is insufficient:
-  - the paradigm requires repeated tap logging within a single window, which is not a single-response choice task
+  - the native multi-response window is sufficient for the current keyboard task
 - Legacy/backward-compatibility fallback logic required? (yes/no)
   - no
 - If yes, scope and removal plan:
@@ -284,3 +281,12 @@ List any inferred decisions not directly specified by references:
 
 - Participant-facing labels/instructions/options should be config-defined whenever possible.
 - `src/run_trial.py` should not hardcode participant-facing text that would require code edits for localization.
+
+
+## Measurement and replay
+
+The two group seeds are 42044 and 42045. The six formal tempos in order are 600, 450, 600, 450, 750 and 750 ms. The two blocks contain 1 and 6 rows. The trial_per_block field is a ceiling required for framework bookkeeping, overridden by each block's actual length.
+
+A window allows multiple responses without advancing the next beat. Taps are placed on the phase timeline using each window's measured software onset plus its local RT. Sync targets use the measured onsets. Continuation targets use the intended tempo grid starting at the silent phase. The closest tap assigned to each nearest beat is retained for signed and absolute errors. Unmatched taps and missed beats are counted separately. Taps later than half a period after the final target count as extras. Matching does not cross phase boundaries. Inter-tap intervals use all recorded consecutive taps in the silent phase. CV uses population SD and requires two intervals. Empty measurements are missing and display as a dash.
+
+The final performance summary excludes practice and averages available per-trial means. Miss rate is total missed targets divided by total expected targets. A delayed first tap in the silent phase includes the elapsed paced phase in response_rt_s. Inspect the exported tap, beat and continuation window time series before analysis. Browser scheduling, audio buffering, keyboard resets and display refresh can affect boundary taps and timing. No hardware timing calibration is implied.

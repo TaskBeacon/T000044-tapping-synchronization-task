@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-12
+
+- Align seven-trial schedules and per-beat response windows. Record group seed and run identity.
+- Score missing and extra taps separately. Exclude practice and unavailable metrics from performance averages.
+
 All notable development changes for `T000044-tapping-synchronization-task` are documented here.
 
 ## [Unreleased] - 2026-04-05

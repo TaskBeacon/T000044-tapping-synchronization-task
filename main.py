@@ -24,7 +24,7 @@ from psyflow import (
     set_trial_context,
 )
 
-from src import build_block_conditions, resolve_block_role, resolve_block_trial_count, run_trial, summarizeOverall
+from src import resolve_block_role, resolve_block_trial_count, run_trial, summarizeOverall
 
 
 MODES = ("human", "qa", "sim")
@@ -137,6 +137,8 @@ def run(options: TaskRunOptions):
     task_root = Path(__file__).resolve().parent
     cfg = load_config(str(options.config_path))
     mode = options.mode
+    if mode == "human" and ("qa" in cfg["raw"] or "sim" in cfg["raw"]):
+        raise ValueError("Human sessions cannot use diagnostic configs")
 
     ctx = None
     output_dir = None
@@ -165,7 +167,7 @@ def _run_impl(*, mode: str, output_dir: Path | None, cfg: dict, participant_id: 
     task_root = Path(__file__).resolve().parent
 
     if mode == "qa":
-        subject_data = {"subject_id": "101"}
+        subject_data = {"subject_id": participant_id}
     elif mode == "sim":
         subject_data = {"subject_id": participant_id}
     else:
@@ -177,6 +179,12 @@ def _run_impl(*, mode: str, output_dir: Path | None, cfg: dict, participant_id: 
         settings.save_path = str(output_dir)
 
     settings.add_subinfo(subject_data)
+    settings.run_mode = mode
+    if (settings.total_blocks != 2 or settings.practice_trials + settings.test_trials != settings.total_trials
+            or settings.test_trials % 3 or settings.tap_key != "space"
+            or list(settings.conditions) != [f"practice_{settings.practice_tempo_ms}",
+                                              *[f"tempo_{ms}" for ms in settings.tempo_levels_ms]]):
+        raise ValueError("Invalid tapping schedule or response mapping")
     settings.triggers = cfg["trigger_config"]
 
     if mode == "qa" and output_dir is not None:
@@ -219,11 +227,8 @@ def _run_impl(*, mode: str, output_dir: Path | None, cfg: dict, participant_id: 
                 n_trials=block_trials,
             )
             .generate_conditions(
-                func=build_block_conditions,
-                block_role=block_role,
+                condition_labels=settings.conditions[:1] if block_idx == 0 else settings.conditions[1:],
                 seed=block_seed,
-                practice_condition="practice_600",
-                tempo_conditions=["tempo_450", "tempo_600", "tempo_750"],
             )
             .on_start(lambda b, _settings=settings: trigger_runtime.send(_settings.triggers.get("block_onset")))
             .on_end(lambda b, _settings=settings: trigger_runtime.send(_settings.triggers.get("block_end")))
@@ -246,6 +251,11 @@ def _run_impl(*, mode: str, output_dir: Path | None, cfg: dict, participant_id: 
         block_trial_offset += block_trials
 
     overall_metrics = summarizeOverall(all_rows)
+    for key, precision in (("mean_sync_abs_asynchrony_ms", 1), ("mean_continuation_iti_ms", 1),
+                           ("continuation_iti_cv", 2), ("total_elapsed_min", 1)):
+        value = overall_metrics[key]
+        overall_metrics[key] = f"{value:.{precision}f}" if value is not None else "—"
+    overall_metrics["miss_rate"] = f"{overall_metrics['miss_rate']:.1%}"
     _show_goodbye_screen(win, kb, stim_bank, trigger_runtime, summary=overall_metrics)
 
     trigger_runtime.send(settings.triggers.get("exp_end"))

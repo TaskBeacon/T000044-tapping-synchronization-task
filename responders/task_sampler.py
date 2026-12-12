@@ -1,18 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import random
 from typing import Any
 
 from psyflow.sim.contracts import Action, Feedback, Observation, SessionInfo
 
-from src.utils import (
-    DEFAULT_PRACTICE_TEMPO_MS,
-    DEFAULT_START_KEY,
-    DEFAULT_TAP_KEY,
-    generate_tap_times,
-    stable_seed,
-)
+from src.utils import DEFAULT_START_KEY, DEFAULT_TAP_KEY
 
 
 def _obs_get(obs: Observation | dict[str, Any], key: str, default: Any = None) -> Any:
@@ -50,8 +43,8 @@ class TaskSamplerResponder:
     tap_key: str = DEFAULT_TAP_KEY
     start_key: str = DEFAULT_START_KEY
     continue_rt_s: float = 0.28
-    sync_bias_ms: float = -18.0
-    continuation_bias_ms: float = -6.0
+    sync_bias_ms: float = 78.0
+    continuation_bias_ms: float = 93.0
     sync_jitter_ms: float = 12.0
     continuation_jitter_ms: float = 16.0
     sync_omission_rate: float = 0.0
@@ -99,70 +92,15 @@ class TaskSamplerResponder:
         )
 
     def _tapping_action(self, valid_keys: list[str], phase: str, factors: dict[str, Any]) -> Action:
-        tempo_ms = float(factors.get("tempo_ms", DEFAULT_PRACTICE_TEMPO_MS))
-        tempo_s = tempo_ms / 1000.0
-        phase_duration_s = float(
-            factors.get(
-                "phase_duration_s",
-                factors.get("sync_duration_s", factors.get("continuation_duration_s", tempo_s)),
-            )
-        )
-        beat_times_s = factors.get("beat_times_s")
-        if not isinstance(beat_times_s, list) or not beat_times_s:
-            count = int(factors.get("phase_tap_count", factors.get("sync_beats", factors.get("continuation_beats", 0))))
-            beat_times_s = [round(i * tempo_s, 6) for i in range(count)]
-        is_practice = bool(factors.get("is_practice", False))
-        phase_kind = str(factors.get("phase_kind", phase)).strip().lower()
-
-        if phase_kind.endswith("sync_tapping"):
-            bias_s = self.sync_bias_ms / 1000.0
-            jitter_s = self.sync_jitter_ms / 1000.0
-            omission_rate = self.practice_sync_omission_rate if is_practice else self.sync_omission_rate
-        else:
-            bias_s = self.continuation_bias_ms / 1000.0
-            jitter_s = self.continuation_jitter_ms / 1000.0
-            omission_rate = self.practice_continuation_omission_rate if is_practice else self.continuation_omission_rate
-
-        seed = stable_seed(
-            self._session.seed if self._session is not None else 0,
-            self._session.participant_id if self._session is not None else "session",
-            factors.get("trial_seed", 0),
-            factors.get("block_id", ""),
-            factors.get("condition_id", ""),
-            phase,
-        )
-        tap_times_s = generate_tap_times(
-            beat_times_s=beat_times_s,
-            phase_duration_s=phase_duration_s,
-            seed=seed,
-            mode=self.mode,
-            phase_kind=phase_kind,
-            is_practice=is_practice,
-            bias_s=bias_s,
-            jitter_sd_s=jitter_s,
-            omission_rate=omission_rate,
-        )
-        key = self.tap_key if self.tap_key in valid_keys else (valid_keys[0] if valid_keys else None)
-        first_rt = tap_times_s[0] if tap_times_s else self.ready_tap_rt_s
-        return Action(
-            key=key,
-            rt_s=first_rt,
-            meta={
-                "source": "task_sampler",
-                "phase": phase,
-                "kind": "tap_series",
-                "mode": self.mode,
-                "tempo_ms": tempo_ms,
-                "phase_duration_s": phase_duration_s,
-                "phase_kind": phase_kind,
-                "is_practice": is_practice,
-                "beat_times_s": beat_times_s,
-                "tap_times_s": tap_times_s,
-                "tap_count": len(tap_times_s),
-                "expected_tap_count": len(beat_times_s),
-                "first_tap_rt_s": first_rt,
-            },
-        )
+        kind = "sync" if factors["phase_kind"] == "sync_tapping" else "continuation"
+        prefix = "practice_" if factors["is_practice"] else ""
+        miss = getattr(self, f"{prefix}{kind}_omission_rate")
+        if self.mode == "sampled" and self._rng.random() < miss:
+            return Action(key=None, rt_s=None, meta={"kind":"omission"})
+        bias = getattr(self, f"{kind}_bias_ms")
+        jitter = getattr(self, f"{kind}_jitter_ms")
+        rt_ms = self._rng.gauss(bias, jitter) if hasattr(self._rng, "gauss") else self._rng.normal(bias, jitter)
+        return Action(key=self.tap_key, rt_s=max(0.005, float(rt_ms)/1000), meta={"kind":kind})
 
     def act(self, obs: Observation | dict[str, Any]) -> Action:
         valid_keys = _obs_keys(obs)
@@ -175,7 +113,7 @@ class TaskSamplerResponder:
         if phase in {"instruction", "good_bye", "goodbye"} or phase.endswith("ready") or phase.endswith("break") or phase.endswith("iti"):
             return self._continue_action(valid_keys, phase)
 
-        if phase.endswith("sync_tapping") or phase.endswith("continuation_tapping"):
+        if "tapping" in phase:
             return self._tapping_action(valid_keys, phase, factors)
 
         return Action(

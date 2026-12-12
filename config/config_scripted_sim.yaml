@@ -45,22 +45,22 @@ task:
     - test_iti
     - good_bye
   total_blocks: 2
-  total_trials: 6
-  trial_per_block: 3
+  total_trials: 4
+  trial_per_block: 2
   conditions:
     - practice_600
     - tempo_450
     - tempo_600
     - tempo_750
   practice_trials: 1
-  test_trials: 6
+  test_trials: 3
   practice_tempo_ms: 600
   tempo_levels_ms:
     - 450
     - 600
     - 750
-  sync_beats: 10
-  continuation_beats: 30
+  sync_beats: 4
+  continuation_beats: 6
   key_list:
     - space
   tap_key: space
@@ -88,7 +88,7 @@ stimuli:
       你将完成一个节拍同步拍击任务。
       请在听到每个节拍时按一次空格键，尽量让按键和声音保持一致。
 
-      先进行 1 次练习，然后完成 6 次正式试次。
+      先进行 1 次练习，然后完成 {test_trials} 次正式试次。
       每个试次都会先出现准备提示，接着播放一段节拍声；
       节拍声停止后，请继续按相同的节奏拍击。
 
@@ -136,12 +136,12 @@ stimuli:
       总试次：{trial_count}
       练习试次：{practice_trials}
       正式试次：{test_trials}
-      平均同步绝对偏差：{mean_sync_abs_asynchrony_ms:.1f} 毫秒
-      平均继续拍击间隔：{mean_continuation_iti_ms:.1f} 毫秒
-      继续拍击间隔变异系数：{continuation_iti_cv:.2f}
-      漏拍率：{miss_rate:.1%}
+      平均同步绝对偏差：{mean_sync_abs_asynchrony_ms} 毫秒
+      平均继续拍击间隔：{mean_continuation_iti_ms} 毫秒
+      继续拍击间隔变异系数：{continuation_iti_cv}
+      漏拍率：{miss_rate}
 
-      总用时：{total_elapsed_min:.1f} 分钟
+      总用时：{total_elapsed_min} 分钟
 
       按空格键退出
     color: white
@@ -165,8 +165,6 @@ triggers:
     exp_end: 2
     block_onset: 10
     block_end: 11
-    trial_onset: 20
-    instruction_onset: 21
     practice_ready_onset: 22
     practice_sync_tapping_onset: 23
     practice_continuation_tapping_onset: 24
@@ -176,7 +174,6 @@ triggers:
     continuation_tapping_onset: 28
     tap_press: 29
     test_iti_onset: 30
-    good_bye_onset: 40
   driver:
     type: mock
     print_codes: true

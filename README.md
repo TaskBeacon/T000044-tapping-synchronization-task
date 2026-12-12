@@ -56,12 +56,12 @@ The implemented protocol uses a single `space` key as the local tapping proxy, a
 
 | Component | Description |
 |---|---|
-| Condition generation | `build_block_conditions()` produces a fixed practice-first schedule: one `practice_600` trial followed by six test trials balanced across `tempo_450`, `tempo_600`, and `tempo_750`. |
+| Condition generation | `BlockUnit.generate_conditions()` produces a fixed practice-first schedule: one `practice_600` trial followed by six test trials balanced across `tempo_450`, `tempo_600`, and `tempo_750`. |
 | Tempo plan | `build_trial_plan()` resolves the trial tempo, beat count, tone duration, and deterministic trial seed for each trial. |
 | Response handling | `space` is the tapping proxy during the synchronization and continuation windows; the instruction and goodbye screens also use space to continue. |
-| Timing control | Human mode uses the nominal durations from `config/config.yaml`; QA shortens the same phases with `qa.timing_scale = 0.3`; simulation uses the same state machine with deterministic tap schedules. |
+| Timing control | Human mode uses the nominal durations from `config/config.yaml`; QA shortens the same phases with `qa.timing_scale = 0.7`; simulation uses the same state machine with deterministic tap schedules. |
 | Summary metrics | The task reports synchronization asynchrony, continuation inter-tap interval mean/CV, omission count, and elapsed time. |
-| Triggering | Each participant-visible phase emits a dedicated onset trigger, and every registered tap emits `tap_press`. |
+| Triggering | Ready, sync, continuation, practice break and ITI emit phase onset markers, and every registered tap emits `tap_press`. |
 
 ### Other Logic
 
@@ -70,7 +70,7 @@ The implemented protocol uses a single `space` key as the local tapping proxy, a
 | Metronome tone | A generated 1319 Hz / 100 ms WAV asset drives the paced tapping sequence. |
 | Visual layout | Tapping windows use a centered fixation cross only; all text screens are single centered blocks. |
 | No reward logic | There are no points, tokens, or correctness feedback in the task. |
-| Simulation support | `TaskSamplerResponder` can emit scripted or sampled tap trains for QA and simulation flows. |
+| Simulation support | `TaskSamplerResponder` uses one action per beat in sampled simulations. Scripted simulation uses the standard scripted responder. |
 
 ## 3. Configuration Summary
 
@@ -80,7 +80,7 @@ All human settings are defined in `config/config.yaml`. QA and smoke-test overri
 
 | Field | Meaning |
 |---|---|
-| `subject_id` | 3-digit participant identifier used to seed the run. |
+| `subject_id` | 3-digit participant identifier recorded independently of the fixed group seeds. |
 
 ### b. Window Settings
 
@@ -132,8 +132,6 @@ All human settings are defined in `config/config.yaml`. QA and smoke-test overri
 | Experiment end | `2` |
 | Block onset | `10` |
 | Block end | `11` |
-| Trial onset | `20` |
-| Instruction onset | `21` |
 | Practice ready onset | `22` |
 | Practice sync tapping onset | `23` |
 | Practice continuation tapping onset | `24` |
@@ -143,7 +141,6 @@ All human settings are defined in `config/config.yaml`. QA and smoke-test overri
 | Continuation tapping onset | `28` |
 | Tap press | `29` |
 | Test ITI onset | `30` |
-| Goodbye onset | `40` |
 
 ### f. Adaptive Controller
 
@@ -158,7 +155,7 @@ All human settings are defined in `config/config.yaml`. QA and smoke-test overri
 | `tempo_levels_ms` | `450`, `600`, `750` |
 | `tap_key` | `space` |
 | `start_key` | `space` |
-| `qa.timing_scale` | `0.3` |
+| `qa.timing_scale` | `0.7` |
 | `sim responder` | `TaskSamplerResponder` with scripted or sampled tap trains. |
 | `adaptive staircase` | `None` |
 
@@ -168,4 +165,13 @@ The tapping synchronization task is a paced auditory-motor timing paradigm. Part
 
 The task is intentionally timing-centric rather than accuracy-centric. The saved trial data capture synchronization asynchrony, continuation inter-tap interval mean and variability, omission count, and elapsed time, which makes the paradigm suitable for sensorimotor synchronization studies and beat production research. Participant-facing text remains in YAML, and the metronome tone is generated locally so the task stays auditable and reproducible without external media dependencies.
 
-The runtime supports `human`, `qa`, and `sim` modes with the same state machine. QA shortens the timebase while preserving the phase structure, and simulation modes use deterministic tap schedules so the full pipeline can be validated without manual input.
+Short profiles use one practice plus three test trials, four audible beats and six silent windows per trial. The runtime supports `human`, `qa`, and `sim` modes with the same state machine. QA shortens the timebase while preserving the phase structure, and simulation modes use deterministic tap schedules so the full pipeline can be validated without manual input.
+
+
+## Measurement and replay
+
+The two group seeds are 42044 and 42045. The six formal tempos in order are 600, 450, 600, 450, 750 and 750 ms. The two blocks contain 1 and 6 rows. The trial_per_block field is a ceiling required for framework bookkeeping, overridden by each block's actual length.
+
+A window allows multiple responses without advancing the next beat. Taps are placed on the phase timeline using each window's measured software onset plus its local RT. Sync targets use the measured onsets. Continuation targets use the intended tempo grid starting at the silent phase. The closest tap assigned to each nearest beat is retained for signed and absolute errors. Unmatched taps and missed beats are counted separately. Taps later than half a period after the final target count as extras. Matching does not cross phase boundaries. Inter-tap intervals use all recorded consecutive taps in the silent phase. CV uses population SD and requires two intervals. Empty measurements are missing and display as a dash.
+
+The final performance summary excludes practice and averages available per-trial means. Miss rate is total missed targets divided by total expected targets. A delayed first tap in the silent phase includes the elapsed paced phase in response_rt_s. Inspect the exported tap, beat and continuation window time series before analysis. Browser scheduling, audio buffering, keyboard resets and display refresh can affect boundary taps and timing. No hardware timing calibration is implied.
